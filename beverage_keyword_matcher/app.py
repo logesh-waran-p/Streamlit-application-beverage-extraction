@@ -66,8 +66,11 @@ def keyword_present_in_text(text: str, keyword: str, fuzzy_threshold: int = 88) 
         return True
     return False
 
-def process_file(df, desc_col, fuzzy_threshold):
+def process_file(df, key_col, desc_col, fuzzy_threshold):
+    # Ensure we preserve original order and pairing
+    keys = df[key_col].fillna("").astype(str).tolist()
     descriptions = df[desc_col].fillna("").astype(str).tolist()
+
     match_results = []
     for text in descriptions:
         matched = []
@@ -75,35 +78,47 @@ def process_file(df, desc_col, fuzzy_threshold):
             if keyword_present_in_text(text, kw, fuzzy_threshold=fuzzy_threshold):
                 matched.append(kw)
         if matched:
+            # preserve insertion order and unique
             unique_matched = list(dict.fromkeys(matched))
             match_results.append(", ".join(unique_matched))
         else:
             match_results.append("not match")
+
     df_out = pd.DataFrame({
+        key_col: keys,
         desc_col: descriptions,
         "match description": match_results
     })
     return df_out
 
-st.title("🔎 Beverage Keyword Matcher")
+st.title("🔎 Beverage Keyword Matcher (with External Code)")
 
 uploaded_file = st.file_uploader("Upload your Excel file", type=["xlsx"])
 desc_col = st.text_input("Enter the column name containing descriptions:", "Description")
+key_col = st.text_input("Enter the column name that is the unique key:", "External Code")
 fuzzy_threshold = st.slider("Select fuzzy threshold", 50, 100, 88)
 
 if uploaded_file:
-    df_in = pd.read_excel(uploaded_file, engine="openpyxl")
+    try:
+        df_in = pd.read_excel(uploaded_file, engine="openpyxl")
+    except Exception as e:
+        st.error(f"Failed to read the uploaded file: {e}")
+        st.stop()
+
     st.write("Preview of uploaded file:")
     st.dataframe(df_in.head())
 
-    if desc_col not in df_in.columns:
-        st.error(f"Column '{desc_col}' not found. Available columns: {df_in.columns.tolist()}")
+    # Check for required columns
+    missing_cols = [c for c in (key_col, desc_col) if c not in df_in.columns]
+    if missing_cols:
+        st.error(f"Column(s) {missing_cols} not found. Available columns: {df_in.columns.tolist()}")
     else:
         if st.button("Run Keyword Matching"):
-            df_out = process_file(df_in, desc_col, fuzzy_threshold)
+            df_out = process_file(df_in, key_col, desc_col, fuzzy_threshold)
             st.success(f"Processed {len(df_out)} rows.")
-            st.write("Preview of output:")
+            st.write("Preview of output (first rows):")
             st.dataframe(df_out.head())
+
             output = BytesIO()
             df_out.to_excel(output, index=False, engine="openpyxl")
             output.seek(0)
